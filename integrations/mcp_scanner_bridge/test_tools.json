@@ -1,0 +1,17 @@
+{
+  "tools": [
+    {
+      "name": "get_security_alerts",
+      "description": "Retrieve security alerts from a monitoring system.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of alerts to retrieve"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+<!-- Add this block inside the existing <ossec_config> in /var/ossec/etc/ossec.conf -->
+<localfile>
+  <log_format>json</log_format>
+  <location>/var/log/mcp-scanner/events.jsonl</location>
+</localfile>
