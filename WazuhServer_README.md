@@ -37,6 +37,7 @@ Windows 11 computer                  Cisco MCP Scanner JSON report
 
 ## Start the Wazuh VM
 
+Google Drive: [https://drive.google.com/file/d/1iyWqKXxMk0kWYdeWQ3Fge9L0zx2HvkBv/view?usp=sharing]
 1. Install Oracle VirtualBox on the host.
 2. Import the OVA distributed to the team: **File → Import Appliance**, select the OVA, and complete the import. The original `README.txt` on this branch contains the shared OVA location. Get login credentials privately; never publish them.
 3. Start the VM (named `WazuhTest` in our lab) and let Ubuntu boot.
