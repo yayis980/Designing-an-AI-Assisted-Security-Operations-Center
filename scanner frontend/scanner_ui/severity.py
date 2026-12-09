@@ -11,6 +11,21 @@ SEVERITY_STYLES = {
 }
 
 
+LIGHT_STYLES = {level: dict(style) for level, style in SEVERITY_STYLES.items()}
+DARK_STYLES = {
+    "Critical": {"fg": "#FFB4B4", "bg": "#4A1F1F", "bar": "#E5484D"},
+    "High": {"fg": "#FFC98F", "bg": "#4A2D14", "bar": "#F07B2D"},
+    "Medium": {"fg": "#F2D675", "bg": "#433A12", "bar": "#D4A017"},
+    "Low": {"fg": "#7FD1A0", "bg": "#17372A", "bar": "#2FA866"},
+}
+
+
+def set_dark(dark: bool) -> None:
+    """Switch the severity colours in place, so every file that imported them sees it."""
+    for level, style in (DARK_STYLES if dark else LIGHT_STYLES).items():
+        SEVERITY_STYLES[level].update(style)
+
+
 def level_for_score(score: int) -> str:
     if score >= 90:
         return "Critical"

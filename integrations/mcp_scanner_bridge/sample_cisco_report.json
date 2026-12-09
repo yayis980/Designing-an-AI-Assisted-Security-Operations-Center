@@ -1,0 +1,21 @@
+{
+  "server_url": "demo-mcp-server",
+  "requested_analyzers": ["yara"],
+  "scan_results": [
+    {
+      "item_type": "tool",
+      "tool_name": "demo_tool",
+      "tool_description": "Synthetic demo tool",
+      "status": "completed",
+      "is_safe": false,
+      "findings": {
+        "yara_analyzer": {
+          "severity": "HIGH",
+          "total_findings": 1,
+          "threat_names": ["PROMPT INJECTION"],
+          "threat_summary": "Synthetic finding for testing the SOC integration."
+        }
+      }
+    }
+  ]
+}

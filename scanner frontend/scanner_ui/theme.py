@@ -24,6 +24,12 @@ QScrollArea { border: none; background: #F1F3F5; }
 #navLink:hover, #navLink:focus { background: #1C2C45; color: #FFFFFF; }
 #navLink[active="true"] { background: #1C2C45; color: #FFFFFF; font-weight: 600; }
 
+#themeToggle {
+    text-align: left; padding: 8px 12px; border: 1px solid #2C3C57; border-radius: 6px;
+    color: #C9D3E0; background: transparent;
+}
+#themeToggle:hover, #themeToggle:focus { background: #1C2C45; color: #FFFFFF; }
+
 /* Header */
 #title { font-size: 28px; font-weight: 600; }
 #subtitle { color: #4A5568; }
@@ -72,6 +78,7 @@ QLabel#stageNum {
 }
 QLabel#stageName { font-weight: 600; }
 QLabel#stageDone { color: #1F6B3A; font-size: 12px; font-weight: 600; }
+QLabel#stageDone[verified="false"] { color: #8A6A00; }
 
 /* Findings */
 QPushButton#pill {
@@ -102,3 +109,56 @@ QLabel#jsonBox {
     font-family: Consolas, "Cascadia Mono", "Courier New", monospace; font-size: 12px;
 }
 """
+
+
+# Night mode. These rules are added after STYLESHEET, so they win wherever both
+# describe the same thing. The light theme above is not touched.
+DARK_OVERRIDES = """
+QWidget { color: #E3E8EF; }
+QMainWindow, QScrollArea, #content { background: #12161C; }
+
+#sidebar { background: #0A0F18; }
+#brand { color: #FFFFFF; }
+#navLink:hover, #navLink:focus, #navLink[active="true"] { background: #1B2636; color: #FFFFFF; }
+#themeToggle { border-color: #2C3644; }
+#themeToggle:hover, #themeToggle:focus { background: #1B2636; }
+
+#subtitle, QLabel#eyebrow, QLabel#muted, QLabel#small, QLabel#tileLabel,
+QLabel#evidenceLabel { color: #9AA7B8; }
+
+QPushButton#primary:disabled { background: #25475A; color: #8FA6B3; }
+QLineEdit { background: #1B222C; border: 1px solid #2C3644; color: #E3E8EF; }
+QLineEdit:focus { border: 2px solid #4DA3CC; }
+
+QLabel#notice { background: #17372A; color: #7FD1A0; }
+QLabel#notice[error="true"] { background: #3D1F1F; color: #F2A3A3; }
+
+QFrame#card, QFrame#tile, QFrame#stage { background: #1B222C; border-color: #2C3644; }
+QFrame#serverCard { background: #1B222C; border-color: #2C3644; }
+QFrame#serverCard:hover { border-color: #4A6578; }
+QFrame#serverCard:focus, QFrame#serverCard[selected="true"] { border-color: #4DA3CC; }
+
+QLabel#stageNum { background: #2C3644; color: #FFFFFF; }
+QLabel#stageDone { color: #6FCF97; }
+QLabel#stageDone[verified="false"] { color: #E0B84A; }
+
+QPushButton#pill { background: #1B222C; border: 1px solid #2C3644; color: #E3E8EF; }
+QPushButton#pill:hover { border-color: #4DA3CC; }
+QPushButton#pill:checked { background: #0B6E99; border-color: #0B6E99; color: #FFFFFF; }
+
+QFrame#findingRow { background: #1B222C; border-color: #2C3644; }
+QFrame#findingRow:hover { border-color: #4A6578; }
+QFrame#findingRow:focus { border-color: #4DA3CC; }
+QFrame#findingRow[selected="true"] { border: 2px solid #4DA3CC; background: #1E2B38; }
+
+QLabel#empty { border-color: #2C3644; }
+QFrame#metaRule { background: #2C3644; }
+QFrame#evidenceBlock { background: #222B37; }
+QFrame#evidenceBlock[action="true"] { background: #1B222C; border: 1px solid #4DA3CC; }
+QLabel#jsonBox { background: #0A0F18; color: #DCE5F0; }
+"""
+
+
+def stylesheet(dark=False):
+    """The style sheet for the day (default) or night theme."""
+    return STYLESHEET + DARK_OVERRIDES if dark else STYLESHEET

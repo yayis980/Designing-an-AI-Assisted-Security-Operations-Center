@@ -1,0 +1,24 @@
+<!-- Merge this group into /var/ossec/etc/rules/local_rules.xml; do not replace existing rules. -->
+<group name="mcp_scanner,">
+  <rule id="100150" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="integration" type="pcre2">^cisco_mcp_scanner$</field>
+    <description>Cisco MCP Scanner integration event</description>
+  </rule>
+  <rule id="100151" level="12">
+    <if_sid>100150</if_sid>
+    <field name="severity" type="pcre2">^HIGH$</field>
+    <description>Cisco MCP Scanner high severity: $(title)</description>
+    <group>mcp_scanner_high,</group>
+  </rule>
+  <rule id="100152" level="8">
+    <if_sid>100150</if_sid>
+    <field name="severity" type="pcre2">^MEDIUM$</field>
+    <description>Cisco MCP Scanner medium severity: $(title)</description>
+  </rule>
+  <rule id="100153" level="5">
+    <if_sid>100150</if_sid>
+    <field name="severity" type="pcre2">^(LOW|INFO)$</field>
+    <description>Cisco MCP Scanner informational finding: $(title)</description>
+  </rule>
+</group>

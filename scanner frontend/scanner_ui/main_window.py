@@ -9,8 +9,9 @@ How it works, in short:
 
 import json
 
-from PySide6.QtCore import QPoint, QThread, Qt, Signal
+from PySide6.QtCore import QPoint, QSettings, QThread, Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,7 +24,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import api
+from .theme import stylesheet
+from . import widgets as widgets_module
 from .severity import (
+    set_dark,
     SEVERITIES,
     SEVERITY_STYLES,
     count_by_severity,
@@ -68,6 +72,20 @@ def clear_layout(layout):
             item.layout().deleteLater()
 
 
+def severity_pair(scanner_label, ai_label):
+    """Two labelled badges: what the scanner said, and what the AI analysis said."""
+    row = QHBoxLayout()
+    row.setSpacing(6)
+    for who, label in (("Scanner", scanner_label), ("AI", ai_label)):
+        row.addWidget(make_label(who, "small"))
+        if label in SEVERITY_STYLES:
+            row.addWidget(make_badge(label, label))
+        else:
+            row.addWidget(make_label("not analyzed" if who == "AI" else "-", "small"))
+    row.addStretch(1)
+    return row
+
+
 def make_card(title):
     """A white rounded panel with a small uppercase title. Returns (frame, layout)."""
     frame = QFrame()
@@ -93,6 +111,9 @@ class MainWindow(QWidget):
         self.filter_key = "all"
         self.finding_id = None
         self._workers = []
+        self._pending_demo_target = None
+        self.dark = self._saved_dark_mode()
+        self._apply_theme()
 
         self._build_shell()
         self._load_servers()
@@ -176,9 +197,16 @@ class MainWindow(QWidget):
             self.nav_buttons.append(button)
 
         layout.addStretch(1)
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("themeToggle")
+        self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_button.clicked.connect(self._toggle_theme)
+        self._update_theme_button()
+        layout.addWidget(self.theme_button)
+        layout.addSpacing(10)
         layout.addWidget(
             make_label(
-                "Prototype running on sample data. Switch to the real API in scanner_ui/api.py.",
+                "Showing live data from the backend API.",
                 "sidebarNote",
                 wrap=True,
             )
@@ -206,8 +234,8 @@ class MainWindow(QWidget):
         form = QHBoxLayout()
         form.setSpacing(8)
         self.scan_input = QLineEdit()
-        self.scan_input.setPlaceholderText("Server path or URL")
-        self.scan_input.setAccessibleName("MCP server path or URL")
+        self.scan_input.setPlaceholderText("demo://test-server or https://...")
+        self.scan_input.setAccessibleName("Demo target or authorized HTTP URL")
         self.scan_input.returnPressed.connect(self._on_new_scan)
         self.scan_input.textChanged.connect(self._update_scan_button)
         self.scan_button = QPushButton("New scan")
@@ -223,6 +251,28 @@ class MainWindow(QWidget):
         right.addWidget(self.scan_notice)
         header.addLayout(right)
         return header
+
+    # ----------------------------------------------------------- night mode
+
+    @staticmethod
+    def _saved_dark_mode():
+        return QSettings("MCPScanner", "MCPScanner").value("dark_mode", False, type=bool)
+
+    def _apply_theme(self):
+        set_dark(self.dark)
+        widgets_module.TRACK_COLOR[0] = "#2C3644" if self.dark else "#E6EAF0"
+        QApplication.instance().setStyleSheet(stylesheet(self.dark))
+
+    def _update_theme_button(self):
+        self.theme_button.setText("Day mode" if self.dark else "Night mode")
+
+    def _toggle_theme(self):
+        self.dark = not self.dark
+        QSettings("MCPScanner", "MCPScanner").setValue("dark_mode", self.dark)
+        self._apply_theme()
+        self._update_theme_button()
+        if self.servers:  # badges and bars are drawn from colours, so redraw them
+            self.render_all()
 
     # --------------------------------------------------------------- loading
 
@@ -240,10 +290,13 @@ class MainWindow(QWidget):
     def _servers_loaded(self, servers):
         self.servers = servers
         if not servers:
-            self.status.setText("No servers have been scanned yet.")
+            self.status.setText("No scan results yet. Findings sent to the backend will appear here.")
             return
-        self.server_id = servers[0]["id"]
-        self.finding_id = servers[0]["findings"][0]["id"] if servers[0]["findings"] else None
+        selected = next((s for s in servers if s["id"] == self._pending_demo_target), servers[0])
+        self._pending_demo_target = None
+        self.filter_key = "all"
+        self.server_id = selected["id"]
+        self.finding_id = selected["findings"][0]["id"] if selected["findings"] else None
         self.status.hide()
         self.dashboard.show()
         self.render_all()
@@ -310,7 +363,7 @@ class MainWindow(QWidget):
 
     def _on_new_scan(self):
         target = self.scan_input.text().strip()
-        if not target:
+        if not target or self.scan_button.text() == "Starting...":
             return
         self.scan_button.setEnabled(False)
         self.scan_button.setText("Starting...")
@@ -329,6 +382,8 @@ class MainWindow(QWidget):
     def _scan_started(self, result):
         self.scan_input.clear()
         self._finish_scan_ui(result.get("message", "Scan started."), False)
+        self._pending_demo_target = result.get("target")
+        self._load_servers()
 
     def _scan_failed(self, message):
         self._finish_scan_ui(message, True)
@@ -351,7 +406,7 @@ class MainWindow(QWidget):
         layout.addLayout(row)
 
     def _server_card(self, server):
-        level = level_for_score(server["risk_score"])
+        level = server["risk_level"]
         card = ClickableFrame("serverCard")
         card.setProperty("selected", server["id"] == self.server_id)
         layout = QVBoxLayout(card)
@@ -361,12 +416,13 @@ class MainWindow(QWidget):
         top = QHBoxLayout()
         top.addWidget(make_label(server["name"], mono=True, bold=True))
         top.addStretch(1)
-        top.addWidget(make_badge(f"{level} {server['risk_score']}", level))
+        top.addWidget(make_badge(f"{level} {server['risk_score']}", level) if level else make_label("0 observations", "small"))
         layout.addLayout(top)
+        layout.addLayout(severity_pair(level, server["ai_risk_level"]))
         layout.addWidget(make_label(server["description"], "muted", wrap=True))
         layout.addWidget(
             make_label(
-                f"{server['tools_count']} tools · {len(server['findings'])} findings · scanned in {server['scan_time']}",
+                f"HTTP header check · {len(server['findings'])} observations" if server.get("http_check") else f"{server['tools_count']} tools · {len(server['findings'])} findings · scanned in {server['scan_time']}",
                 "small",
                 wrap=True,
             )
@@ -384,12 +440,27 @@ class MainWindow(QWidget):
 
         tiles = QHBoxLayout()
         tiles.setSpacing(14)
-        level = level_for_score(server["risk_score"])
-        tiles.addWidget(self._tile("Risk score", str(server["risk_score"]), level), 1)
+        tiles.addWidget(self._tile("Risk score (scanner)", str(server["risk_score"]), server["risk_level"]), 1)
+        if server["ai_risk_score"] is None:
+            tiles.addWidget(self._tile("Risk score (AI analysis)", "-"), 1)
+        else:
+            tiles.addWidget(
+                self._tile("Risk score (AI analysis)", str(server["ai_risk_score"]), server["ai_risk_level"]), 1
+            )
         tiles.addWidget(self._tile("Findings", str(len(server["findings"]))), 1)
-        tiles.addWidget(self._tile("Tools analyzed", str(server["tools_count"])), 1)
+        tiles.addWidget(self._tile("Tools analyzed", "N/A" if server.get("http_check") else str(server["tools_count"])), 1)
         tiles.addWidget(self._tile("Scan time", server["scan_time"]), 1)
         layout.addLayout(tiles)
+        layout.addWidget(
+            make_label(
+                "How the score works: each finding adds a weight (Critical 40, High 25, Medium 10, Low 3), "
+                "capped at 100. The level next to the score is the most serious single finding. "
+                f"The AI score uses only the findings it analyzed ({server['ai_analyzed']} of "
+                f"{len(server['findings'])}). The two views are kept separate so you can compare them.",
+                "small",
+                wrap=True,
+            )
+        )
 
         # Severity breakdown
         counts = count_by_severity(server["findings"])
@@ -417,16 +488,41 @@ class MainWindow(QWidget):
         card, card_layout = make_card("Scan pipeline")
         row = QHBoxLayout()
         row.setSpacing(12)
+        total = len(server["findings"])
+        reported, unverified = "Reported", "Not yet verified"
+        # A stage is "Reported" only when findings carry data of that kind.
+        # Nothing here confirms that a scanner actually ran.
         stages = [
-            ("Enumerate", f"{server['tools_count']} tools, {server['permissions_count']} permissions"),
-            ("Static analysis", f"{server['static_hits']} rule hits"),
-            ("Sandbox run", f"{server['sandbox_runs']} runs, {server['canary_hits']} canary hits"),
-            ("Risk scoring", f"Score {server['risk_score']} of 100"),
-            ("AI analysis", f"{server['ai_notes']} semantic notes"),
-            ("Wazuh", f"{len(server['findings'])} events forwarded"),
+            ("Enumerate", f"{server['tools_count']} {'tool' if server['tools_count'] == 1 else 'tools'} named in findings",
+             reported if server["tools_count"] else unverified),
+            ("Static analysis", f"{server['static_hits']} of {total} findings with static evidence",
+             reported if server["static_hits"] else unverified),
+            ("Sandbox run", f"{server['sandbox_runs']} of {total} findings with runtime evidence",
+             reported if server["sandbox_runs"] else unverified),
+            ("Risk scoring", f"Score {server['risk_score']} of 100, calculated here from reported severities",
+             unverified),
+            ("AI analysis", f"{server['ai_notes']} of {total} findings analyzed",
+             reported if server["ai_notes"] else unverified),
+            ("Backend", f"{total} findings stored", "Received"),
         ]
-        for number, (name, detail) in enumerate(stages, start=1):
-            row.addWidget(self._stage(number, name, detail), 1)
+        layout_note = make_label(
+            "Nothing here confirms that a scanner ran. \"Reported\" means the stored findings include that kind of data.",
+            "small",
+            wrap=True,
+        )
+        if server.get("http_check"):
+            stages = [
+                ("HTTP request", "One response received", "Received"),
+                ("Header checks", f"{total} configuration observations", "Reported"),
+                ("Risk scoring", f"Score {server['risk_score']} of 100 (heuristic)", "Calculated"),
+                ("AI analysis", f"{server['ai_notes']} of {total} findings analyzed", reported if server["ai_notes"] else unverified),
+                ("Backend", f"{total} observations stored", "Received"),
+            ]
+            layout_note.setText("HTTP response headers only. No MCP enumeration, static code analysis, or sandbox execution. A low or zero score does not establish security.")
+            card_layout.addWidget(make_label(server["http_evidence"], "small", wrap=True))
+        card_layout.addWidget(layout_note)
+        for number, (name, detail, status) in enumerate(stages, start=1):
+            row.addWidget(self._stage(number, name, detail, status), 1)
         card_layout.addLayout(row)
         layout.addWidget(card)
 
@@ -450,7 +546,7 @@ class MainWindow(QWidget):
         layout.addLayout(row)
         return tile
 
-    def _stage(self, number, name, detail):
+    def _stage(self, number, name, detail, status):
         stage = QFrame()
         stage.setObjectName("stage")
         layout = QVBoxLayout(stage)
@@ -464,7 +560,9 @@ class MainWindow(QWidget):
         head.addWidget(make_label(name, "stageName", wrap=True), 1)
         layout.addLayout(head)
         layout.addWidget(make_label(detail, "small", wrap=True))
-        layout.addWidget(make_label("Complete", "stageDone"))
+        status_label = make_label(status, "stageDone")
+        status_label.setProperty("verified", status != "Not yet verified")
+        layout.addWidget(status_label)
         return stage
 
     def render_bottom(self):
@@ -513,10 +611,10 @@ class MainWindow(QWidget):
         layout.setSpacing(6)
         top = QHBoxLayout()
         top.setSpacing(10)
-        top.addWidget(make_badge(finding["severity"], finding["severity"]))
         top.addWidget(make_label(finding["id"], "small", mono=True))
         top.addStretch(1)
         layout.addLayout(top)
+        layout.addLayout(severity_pair(finding["scanner_severity_label"], finding["ai_severity_label"]))
         layout.addWidget(make_label(finding["title"], "rowTitle", wrap=True))
         layout.addWidget(make_label(f"Tool: {finding['tool']}", "small", wrap=True))
         row.finish()
@@ -536,10 +634,10 @@ class MainWindow(QWidget):
         head.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(10)
-        top.addWidget(make_badge(finding["severity"], finding["severity"]))
         top.addWidget(make_label(finding["id"], "small", mono=True))
         top.addStretch(1)
         head.addLayout(top)
+        head.addLayout(severity_pair(finding["scanner_severity_label"], finding["ai_severity_label"]))
         head.addWidget(make_label(finding["title"], "detailTitle", wrap=True))
         head.addWidget(make_label(finding["summary"], wrap=True))
         layout.addLayout(head)
@@ -551,7 +649,7 @@ class MainWindow(QWidget):
             ("Tool", finding["tool"], True),
             ("Category", finding["category"], False),
             ("Confidence", finding["confidence"], False),
-            ("Wazuh rule", finding["rule_id"], True),
+            ("Source", finding["source"], True),
         ):
             cell = QVBoxLayout()
             cell.setSpacing(2)
@@ -564,23 +662,17 @@ class MainWindow(QWidget):
 
         blocks = QVBoxLayout()
         blocks.setSpacing(12)
-        blocks.addWidget(self._evidence_block("Static analysis", finding["evidence"]["static"]))
-        blocks.addWidget(self._evidence_block("Sandbox run", finding["evidence"]["runtime"]))
+        if finding["source"] == "http_header_check":
+            blocks.addWidget(self._evidence_block("HTTP response evidence", finding["evidence"]["static"]))
+        else:
+            blocks.addWidget(self._evidence_block("Static analysis", finding["evidence"]["static"]))
+            blocks.addWidget(self._evidence_block("Sandbox run", finding["evidence"]["runtime"]))
         blocks.addWidget(self._evidence_block("AI semantic analysis", finding["evidence"]["ai"]))
         blocks.addWidget(self._evidence_block("Recommended action", finding["recommendation"], action=True))
         layout.addLayout(blocks)
 
-        layout.addWidget(make_label("EVENT SENT TO WAZUH", "evidenceLabel"))
-        event = {
-            "source": "mcp-scanner",
-            "server": server["name"],
-            "tool": finding["tool"],
-            "severity": finding["severity"].lower(),
-            "rule_id": finding["rule_id"],
-            "category": finding["category"],
-            "evidence": finding["evidence"],
-            "recommendation": finding["recommendation"],
-        }
+        layout.addWidget(make_label("FINDING STORED IN BACKEND", "evidenceLabel"))
+        event = finding["raw"]
         json_label = make_label(json.dumps(event, indent=2), "jsonBox", wrap=True)
         json_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(json_label)

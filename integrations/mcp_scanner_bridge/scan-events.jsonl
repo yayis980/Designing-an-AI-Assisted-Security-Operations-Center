@@ -1,0 +1,1 @@
+{"integration": "cisco_mcp_scanner", "finding_id": "CISCO-7d747de86429002fd6d2371b", "target": "demo-mcp-server", "tool_name": "demo_tool", "severity": "HIGH", "category": "PROMPT INJECTION", "title": "HIGH: PROMPT INJECTION — demo_tool", "description": "Synthetic finding for testing the SOC integration."}

@@ -9,6 +9,10 @@ from .severity import SEVERITIES, SEVERITY_STYLES
 MONO_FAMILIES = ["Consolas", "Cascadia Mono", "Courier New", "monospace"]
 
 
+# Colour of the empty part of the severity bar. A list so the theme can change it.
+TRACK_COLOR = ["#E6EAF0"]
+
+
 def make_label(text="", name=None, wrap=False, mono=False, size=None, bold=False, color=None):
     """Create a QLabel. `name` links it to a rule in theme.py."""
     label = QLabel(text)
@@ -105,7 +109,7 @@ class SeverityBarWidget(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 7, 7)
         painter.setClipPath(clip)
-        painter.fillRect(rect, QColor("#E6EAF0"))
+        painter.fillRect(rect, QColor(TRACK_COLOR[0]))
         gap = 2
         usable = rect.width() - gap * max(len(self._segments) - 1, 0)
         x = 0.0
