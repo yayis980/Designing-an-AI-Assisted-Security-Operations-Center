@@ -1,0 +1,31 @@
+#!/usr/bin/python3
+
+import sys
+import syslog
+import urllib.request
+
+syslog.openlog("wazuh-soc")
+
+try:
+    with open(sys.argv[1], "rb") as file:
+        alert = file.read()
+
+    api_key = sys.argv[2]
+    url = sys.argv[3]
+
+    request = urllib.request.Request(
+        url,
+        data=alert,
+        headers={
+            "Content-Type": "application/json",
+            "X-API-Key": api_key
+        },
+        method="POST"
+    )
+
+    with urllib.request.urlopen(request, timeout=30) as response:
+        syslog.syslog(f"Alert forwarded: HTTP {response.status}")
+
+except Exception as error:
+    syslog.syslog(syslog.LOG_ERR, f"Forwarding failed: {error}")
+    sys.exit(1)

@@ -1,0 +1,7 @@
+<integration>
+    <name>custom-soc</name>
+    <hook_url>http://10.0.2.2:8000/api/v1/alerts/wazuh</hook_url>
+    <api_key>YOUR_SOC_API_KEY</api_key>
+    <level>3</level>
+    <alert_format>json</alert_format>
+</integration>
