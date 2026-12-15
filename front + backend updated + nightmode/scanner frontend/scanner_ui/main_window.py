@@ -9,7 +9,7 @@ How it works, in short:
 
 import json
 
-from PySide6.QtCore import QPoint, QSettings, QThread, Qt, Signal
+from PySide6.QtCore import QPoint, QSettings, QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -111,6 +111,8 @@ class MainWindow(QWidget):
         self.filter_key = "all"
         self.finding_id = None
         self._workers = []
+        self._security_events = None
+        self._wazuh_loading = False
         self.dark = self._saved_dark_mode()
         self._apply_theme()
 
@@ -156,6 +158,8 @@ class MainWindow(QWidget):
         self.bottom_box = self._section(dash, QHBoxLayout)
         self.dashboard.hide()
         column.addWidget(self.dashboard)
+        self.wazuh_box = self._section(column, QVBoxLayout)
+        self._build_wazuh_panel()
         column.addStretch(1)
 
     @staticmethod
@@ -186,6 +190,7 @@ class MainWindow(QWidget):
             ("Servers", lambda: self._scroll_to(self.servers_box)),
             ("Findings", lambda: self._scroll_to(getattr(self, "findings_card", None))),
             ("Evidence", lambda: self._scroll_to(getattr(self, "detail_card", None))),
+            ("Wazuh Monitoring", self._open_wazuh),
         ):
             button = QPushButton(text)
             button.setObjectName("navLink")
@@ -272,6 +277,8 @@ class MainWindow(QWidget):
         self._update_theme_button()
         if self.servers:  # badges and bars are drawn from colours, so redraw them
             self.render_all()
+        if self._security_events is not None:
+            self._render_wazuh_events()
 
     # --------------------------------------------------------------- loading
 
@@ -302,6 +309,106 @@ class MainWindow(QWidget):
         self.status.setProperty("error", True)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
+
+    # ------------------------------------------------------- Wazuh monitoring
+
+    @staticmethod
+    def _event_label(text, name=None, **kwargs):
+        # Security logs are untrusted text, not Qt rich text/HTML.
+        label = make_label(str(text), name, **kwargs)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        return label
+
+    def _build_wazuh_panel(self):
+        card, layout = make_card("Wazuh Monitoring")
+        self.wazuh_box.inner.addWidget(card)
+        header = QHBoxLayout()
+        header.addWidget(make_label("Security events", "detailTitle"), 1)
+        self.wazuh_refresh = QPushButton("Refresh alerts")
+        self.wazuh_refresh.setObjectName("primary")
+        self.wazuh_refresh.clicked.connect(self._load_wazuh_events)
+        header.addWidget(self.wazuh_refresh)
+        layout.addLayout(header)
+        layout.addWidget(make_label(
+            "Stored SOC security events, including Wazuh alerts. "
+            "Refresh to retrieve the latest events from the backend.", "small", wrap=True
+        ))
+        self.wazuh_status = self._event_label("Select Refresh alerts to load events.", "notice", wrap=True)
+        layout.addWidget(self.wazuh_status)
+        self.wazuh_counts = QHBoxLayout()
+        layout.addLayout(self.wazuh_counts)
+        self.wazuh_rows = QVBoxLayout()
+        layout.addLayout(self.wazuh_rows)
+
+    def _open_wazuh(self):
+        # Independent of scanner results, even when the scanner has no findings.
+        if self._security_events is None:
+            self._load_wazuh_events()
+        QTimer.singleShot(0, lambda: self._scroll_to(self.wazuh_box))
+
+    def _set_wazuh_status(self, text, error=False):
+        self.wazuh_status.setText(text)
+        self.wazuh_status.setProperty("error", error)
+        self.wazuh_status.style().unpolish(self.wazuh_status)
+        self.wazuh_status.style().polish(self.wazuh_status)
+
+    def _load_wazuh_events(self):
+        if self._wazuh_loading:
+            return
+        self._wazuh_loading = True
+        self.wazuh_refresh.setEnabled(False)
+        self._set_wazuh_status("Loading security events...")
+        self._run(api.fetch_security_events, on_ok=self._wazuh_loaded, on_fail=self._wazuh_failed)
+
+    def _wazuh_loaded(self, events):
+        self._wazuh_loading = False
+        self.wazuh_refresh.setEnabled(True)
+        self._security_events = events
+        self._render_wazuh_events()
+        self._set_wazuh_status(f"Loaded {len(events)} stored security events.")
+
+    def _wazuh_failed(self, message):
+        self._wazuh_loading = False
+        self.wazuh_refresh.setEnabled(True)
+        suffix = " Showing last successful results." if self._security_events is not None else ""
+        self._set_wazuh_status(f"Could not load security events: {message}.{suffix}", True)
+
+    def _render_wazuh_events(self):
+        clear_layout(self.wazuh_counts)
+        clear_layout(self.wazuh_rows)
+        events = self._security_events or []
+        # Dashboard grouping, not a claim about Wazuh's official severity categories.
+        high = sum(10 <= event["severity"] < 12 for event in events)
+        critical = sum(event["severity"] >= 12 for event in events)
+        for label, value in (("Stored events", len(events)),
+                             ("High (10-11)", high), ("Critical (12-15)", critical)):
+            self.wazuh_counts.addWidget(self._tile(label, str(value)), 1)
+        if not events:
+            self.wazuh_rows.addWidget(make_label("No stored security events yet.", "empty", wrap=True))
+            return
+        self.wazuh_rows.addWidget(make_label(
+            f"Showing newest {min(50, len(events))} of {len(events)} events", "small"
+        ))
+        for event in events[:50]:
+            raw = event.get("raw_event") or {}
+            agent = raw.get("agent") or {} if isinstance(raw, dict) else {}
+            agent_name = agent.get("name") or agent.get("id") or "-" if isinstance(agent, dict) else "-"
+            level = event["severity"]
+            category = "Critical" if level >= 12 else "High" if level >= 10 else "Medium" if level >= 5 else "Low"
+            row = QFrame()
+            row.setObjectName("findingRow")
+            column = QVBoxLayout(row)
+            column.setContentsMargins(12, 10, 12, 10)
+            head = QHBoxLayout()
+            head.addWidget(self._event_label(event.get("description") or "No description", "rowTitle", wrap=True), 1)
+            head.addWidget(make_badge(f"{category} / {level}", category))
+            column.addLayout(head)
+            column.addWidget(self._event_label(
+                f"Rule: {event.get('rule_id') or '-'}  |  Agent: {agent_name}  |  Source IP: {event.get('source_ip') or '-'}",
+                "small", wrap=True
+            ))
+            column.addWidget(self._event_label(event.get("timestamp") or "No timestamp", "small", wrap=True))
+            self.wazuh_rows.addWidget(row)
 
     # ------------------------------------------------------- state and events
 

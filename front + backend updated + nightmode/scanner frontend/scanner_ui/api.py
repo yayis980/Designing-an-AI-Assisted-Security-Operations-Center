@@ -5,6 +5,8 @@ It uses the backend's MCP scanner endpoints (all under /api/v1/scanner):
     GET  /scanner/findings                   -> every stored finding
     GET  /scanner/findings/{id}/analyses     -> saved Gemini analyses for one finding
 
+Security events (including ingested Wazuh alerts) are retrieved from /api/v1/events/.
+
 The backend has no "servers" endpoint, so the servers shown in the UI are built
 here: findings are grouped by their `target` field.
 
@@ -56,8 +58,8 @@ def _backend_error(exc) -> RuntimeError:
     return RuntimeError(f"Could not reach the backend at {API_BASE} ({exc.reason})")
 
 
-def _get(path: str) -> Any:
-    request = urllib.request.Request(f"{SCANNER_BASE}{path}", headers={"X-API-Key": _api_key()})
+def _get(path: str, *, base: str = SCANNER_BASE) -> Any:
+    request = urllib.request.Request(f"{base}{path}", headers={"X-API-Key": _api_key()})
     try:
         with urllib.request.urlopen(request, timeout=10) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -194,6 +196,19 @@ def build_servers(raw_findings: list, analyses: dict) -> list:
 
 
 # ------------------------------------------------------------ public calls
+
+
+def fetch_security_events() -> list:
+    """Return normalized security events, newest first, from the SOC backend."""
+    events = _get("/events/", base=API_BASE)
+    if not isinstance(events, list) or any(
+        not isinstance(event, dict)
+        or type(event.get("severity")) is not int
+        or not 0 <= event["severity"] <= 15
+        for event in events
+    ):
+        raise RuntimeError("The security events endpoint returned an unexpected response.")
+    return events
 
 
 def fetch_servers() -> list:

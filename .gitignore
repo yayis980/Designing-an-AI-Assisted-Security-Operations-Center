@@ -13,3 +13,20 @@ __pycache__/
 
 #Local VS Code configuration
 .vscode/
+
+# API credentials
+.env
+.env.*
+!.env.example
+
+# Python generated files
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Generated databases
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
